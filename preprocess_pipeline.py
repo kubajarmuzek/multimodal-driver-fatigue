@@ -8,15 +8,15 @@ import pandas as pd
 BASE_DIR = "nagrania"  # Folder z sesjami kierowców
 OUTPUT_FILE = "dataset_ready_for_ml.csv"
 
-WINDOW_SIZE_SEC = 60  # Długość okna (sekundy)
-STEP_SIZE_SEC = 5  # Przesunięcie okna (krok predykcji)
+WINDOW_SIZE_SEC = 100  # Długość okna (sekundy)
+STEP_SIZE_SEC = 1  # Przesunięcie okna (krok predykcji)
 
 MAX_MISSING_PCT_PER_WINDOW = 0.30  # Odrzuć okno jeśli >30% NaN (utrata śledzenia)
-MAX_BLINK_DURATION_SEC = 1.5  # Zamknięte oczy >3s = artefakt / zasłonięcie
-MAX_YAWN_DURATION_SEC = 6.0  # Otwarta buzia >8s = rozmowa / szum
+MAX_BLINK_DURATION_SEC = 1.6  # Zamknięte oczy >3s = artefakt / zasłonięcie
+MAX_YAWN_DURATION_SEC = 5.7  # Otwarta buzia >8s = rozmowa / szum
 
-EAR_THRESHOLD = 0.20  # Próg zamknięcia oka
-MAR_THRESHOLD = 0.50  # Próg ziewnięcia
+EAR_THRESHOLD = 0.17  # Próg zamknięcia oka
+MAR_THRESHOLD = 0.42  # Próg ziewnięcia
 
 
 def get_driver_id_from_metadata(session_dir):
