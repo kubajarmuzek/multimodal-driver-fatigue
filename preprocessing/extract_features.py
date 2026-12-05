@@ -1,8 +1,11 @@
-import os
+from pathlib import Path
 import cv2
 import mediapipe as mp
 import numpy as np
 import pandas as pd
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BASE_DIR = PROJECT_ROOT / "nagrania"
 
 mp_face_mesh = mp.solutions.face_mesh
 face_mesh = mp_face_mesh.FaceMesh(
@@ -32,7 +35,6 @@ def calculate_ear(landmarks, eye_indices):
 
 
 def calculate_mar(landmarks):
-    # Punkty: 78 (lewy kącik), 308 (prawy kącik), 13 (górna warga środek), 14 (dolna warga środek)
     p_left = landmarks[78]
     p_right = landmarks[308]
     p_top = landmarks[13]
@@ -110,29 +112,29 @@ def get_head_pose(landmarks, image_shape):
     return float(pitch_deg), float(yaw_deg)
 
 
-def process_video_features(session_dir):
-    all_videos = [f for f in os.listdir(session_dir) if f.lower().endswith(".mp4")]
+def process_video_features(session_dir: Path):
+    all_videos = [f for f in session_dir.iterdir() if f.is_file() and f.suffix.lower() == ".mp4"]
 
     valid_videos = []
-    for video_name in all_videos:
-        if video_name.startswith(IGNORED_VIDEO_PREFIXES):
-            print(f"   [IGNOROWANIE PLIKU] Pomijam po prefiksie: {video_name}")
+    for video_file in all_videos:
+        if video_file.name.startswith(IGNORED_VIDEO_PREFIXES):
+            print(f"   [IGNOROWANIE PLIKU] Pomijam po prefiksie: {video_file.name}")
             continue
 
-        if video_name in IGNORED_EXACT_FILES:
-            print(f"   [IGNOROWANIE PLIKU] Pomijam po nazwie: {video_name}")
+        if video_file.name in IGNORED_EXACT_FILES:
+            print(f"   [IGNOROWANIE PLIKU] Pomijam po nazwie: {video_file.name}")
             continue
 
-        valid_videos.append(video_name)
+        valid_videos.append(video_file)
 
     if not valid_videos:
         print(f"   [INFO] Brak prawidłowych plików .mp4 do przetworzenia w {session_dir}")
         return
 
-    video_path = os.path.join(session_dir, valid_videos[0])
+    video_path = valid_videos[0]
     print(f"\n Rozpoczynam ekstrakcję cech wideo dla: {video_path}")
 
-    cap = cv2.VideoCapture(video_path)
+    cap = cv2.VideoCapture(str(video_path))
     fps = cap.get(cv2.CAP_PROP_FPS)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
@@ -165,7 +167,7 @@ def process_video_features(session_dir):
 
             try:
                 pitch, yaw = get_head_pose(landmarks, frame.shape)
-            except Exception as e:
+            except Exception:
                 pitch, yaw = np.nan, np.nan
 
         features.append({
@@ -186,26 +188,25 @@ def process_video_features(session_dir):
     cap.release()
 
     df = pd.DataFrame(features)
-    output_path = os.path.join(session_dir, "video_features.csv")
+    output_path = session_dir / "video_features.csv"
     df.to_csv(output_path, index=False)
     print(f"   [SUKCES] Zapisano '{output_path}' ({len(df)} wierszy)")
 
 
-def process_all(base_dir="nagrania"):
-    if not os.path.exists(base_dir):
+def process_all(base_dir: Path = DEFAULT_BASE_DIR):
+    base_dir = Path(base_dir)
+    if not base_dir.exists():
         print(f" BŁĄD: Główny folder '{base_dir}' nie istnieje!")
         return
 
-    subfolders = sorted(os.listdir(base_dir))
+    subfolders = sorted(base_dir.iterdir())
     processed_count = 0
     ignored_count = 0
 
-    for item in subfolders:
-        item_path = os.path.join(base_dir, item)
-
-        if os.path.isdir(item_path):
-            if item.startswith("IGNORE"):
-                print(f"\n Pomijam folder: {item} (zaczyna się od IGNORE)")
+    for item_path in subfolders:
+        if item_path.is_dir():
+            if item_path.name.startswith("IGNORE"):
+                print(f"\n Pomijam folder: {item_path.name} (zaczyna się od IGNORE)")
                 ignored_count += 1
                 continue
 
@@ -218,4 +219,4 @@ def process_all(base_dir="nagrania"):
 
 
 if __name__ == "__main__":
-    process_all(base_dir="nagrania")
+    process_all()

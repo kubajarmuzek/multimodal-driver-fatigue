@@ -19,13 +19,15 @@ HEART_RATE_CHARACTERISTIC = (
 TEST_DURATION_SECONDS = 3 * 60 * 60
 FATIGUE_INTERVAL_SECONDS = 20 * 60
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 experiment_id = datetime.now().strftime(
     "%Y%m%d_%H%M%S"
 )
 
-EXPERIMENT_DIR = Path(
-    "experiments"
-) / f"test_{experiment_id}"
+EXPERIMENT_DIR = (
+    PROJECT_ROOT / "experiments" / f"test_{experiment_id}"
+)
 
 EXPERIMENT_DIR.mkdir(
     parents=True,

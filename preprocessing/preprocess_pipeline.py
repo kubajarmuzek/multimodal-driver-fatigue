@@ -1,30 +1,29 @@
-import glob
 import json
-import os
+from pathlib import Path
 import numpy as np
 import pandas as pd
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+BASE_DIR = PROJECT_ROOT / "nagrania"
+OUTPUT_FILE = PROJECT_ROOT / "data" / "dataset_ready_for_ml.csv"
 
-BASE_DIR = "nagrania"  # Folder z sesjami kierowców
-OUTPUT_FILE = "dataset_ready_for_ml.csv"
+WINDOW_SIZE_SEC = 100
+STEP_SIZE_SEC = 1
 
-WINDOW_SIZE_SEC = 100  # Długość okna (sekundy)
-STEP_SIZE_SEC = 1  # Przesunięcie okna (krok predykcji)
+MAX_MISSING_PCT_PER_WINDOW = 0.30
+MAX_BLINK_DURATION_SEC = 1.6
+MAX_YAWN_DURATION_SEC = 5.7
 
-MAX_MISSING_PCT_PER_WINDOW = 0.30  # Odrzuć okno jeśli >30% NaN (utrata śledzenia)
-MAX_BLINK_DURATION_SEC = 1.6  # Zamknięte oczy >3s = artefakt / zasłonięcie
-MAX_YAWN_DURATION_SEC = 5.7  # Otwarta buzia >8s = rozmowa / szum
-
-EAR_THRESHOLD = 0.17  # Próg zamknięcia oka
-MAR_THRESHOLD = 0.42  # Próg ziewnięcia
+EAR_THRESHOLD = 0.17
+MAR_THRESHOLD = 0.42
 
 
-def get_driver_id_from_metadata(session_dir):
+def get_driver_id_from_metadata(session_dir: Path) -> str:
     """Odczytuje driver_id z pliku metadata.json w folderze sesji."""
-    json_path = os.path.join(session_dir, "metadata.json")
-    session_id = os.path.basename(session_dir)
+    json_path = session_dir / "metadata.json"
+    session_id = session_dir.name
 
-    if os.path.exists(json_path):
+    if json_path.exists():
         try:
             with open(json_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -38,16 +37,10 @@ def get_driver_id_from_metadata(session_dir):
     return session_id.split("_")[0] if "_" in session_id else session_id
 
 
-def process_single_session(session_dir):
-    """Przetwarza surowe pliki sesji (video_features.csv, hr_rr.csv, frame_labels.csv):
-
-    - odczytuje driver_id z metadata.json,
-    - czyści artefakty pomiarowe z wideo,
-    - dzieli na okna czasowe i wylicza zagregowane cechy biometryczne,
-    - synchronizuje dane sercowe z pliku hr_rr.csv oraz etykiety z frame_labels.csv.
-    """
-    csv_path = os.path.join(session_dir, "video_features.csv")
-    if not os.path.exists(csv_path):
+def process_single_session(session_dir: Path):
+    """Przetwarza surowe pliki sesji (video_features.csv, hr_rr.csv, frame_labels.csv)."""
+    csv_path = session_dir / "video_features.csv"
+    if not csv_path.exists():
         return None
 
     df = pd.read_csv(csv_path)
@@ -55,11 +48,11 @@ def process_single_session(session_dir):
         return None
 
     driver_id = get_driver_id_from_metadata(session_dir)
-    session_id = os.path.basename(session_dir)
+    session_id = session_dir.name
 
-    hr_csv_path = os.path.join(session_dir, "hr_rr.csv")
+    hr_csv_path = session_dir / "hr_rr.csv"
     df_hr = None
-    if os.path.exists(hr_csv_path):
+    if hr_csv_path.exists():
         try:
             df_hr = pd.read_csv(hr_csv_path)
             if (
@@ -70,9 +63,9 @@ def process_single_session(session_dir):
         except Exception as e:
             print(f"   [OSTRZEŻENIE] Błąd wczytywania {hr_csv_path}: {e}")
 
-    labels_csv_path = os.path.join(session_dir, "frame_labels.csv")
+    labels_csv_path = session_dir / "frame_labels.csv"
     df_labels = None
-    if os.path.exists(labels_csv_path):
+    if labels_csv_path.exists():
         try:
             df_labels = pd.read_csv(labels_csv_path)
         except Exception as e:
@@ -80,9 +73,7 @@ def process_single_session(session_dir):
 
     df["ear_avg"] = (df["ear_left"] + df["ear_right"]) / 2.0
 
-    # -------------------------------------------------------------
     # KROK 1: Czyszczenie artefaktów na poziomie szeregu czasowego
-    # -------------------------------------------------------------
     ear_closed = df["ear_avg"] < EAR_THRESHOLD
     mar_open = df["mar"] > MAR_THRESHOLD
 
@@ -92,16 +83,12 @@ def process_single_session(session_dir):
     fps = 1.0 / df["timestamp_sec"].diff().mean() if len(df) > 1 else 30.0
 
     ear_durations = df.groupby(ear_group)["ear_avg"].transform("count") / fps
-    df.loc[ear_closed & (ear_durations > MAX_BLINK_DURATION_SEC), "ear_avg"] = (
-        np.nan
-    )
+    df.loc[ear_closed & (ear_durations > MAX_BLINK_DURATION_SEC), "ear_avg"] = np.nan
 
     mar_durations = df.groupby(mar_group)["mar"].transform("count") / fps
     df.loc[mar_open & (mar_durations > MAX_YAWN_DURATION_SEC), "mar"] = np.nan
 
-    # -------------------------------------------------------------
     # KROK 2: Agregacja w Okna Czasowe
-    # -------------------------------------------------------------
     max_time = df["timestamp_sec"].max()
     window_records = []
     current_start = 0.0
@@ -182,7 +169,7 @@ def process_single_session(session_dir):
     return pd.DataFrame(window_records)
 
 
-def apply_person_specific_normalization(df):
+def apply_person_specific_normalization(df: pd.DataFrame) -> pd.DataFrame:
     """Normalizacja Z-Score dla cech z podziałem na kierowców."""
     features_to_scale = ["avg_ear", "avg_mar", "std_pitch", "std_yaw"]
 
@@ -198,19 +185,18 @@ def apply_person_specific_normalization(df):
 
 
 def run_pipeline():
-    if not os.path.exists(BASE_DIR):
+    if not BASE_DIR.exists():
         print(f"BŁĄD: Folder bazowy '{BASE_DIR}' nie istnieje!")
         return
 
-    subfolders = sorted(os.listdir(BASE_DIR))
+    subfolders = sorted(BASE_DIR.iterdir())
     all_sessions_dfs = []
 
     print("=== ROZPOCZĘCIE PRZYGOTOWANIA DANYCH (DATA PIPELINE) ===")
 
-    for item in subfolders:
-        session_path = os.path.join(BASE_DIR, item)
-        if os.path.isdir(session_path) and not item.startswith("IGNORE"):
-            print(f" Przetwarzanie sesji: {item}")
+    for session_path in subfolders:
+        if session_path.is_dir() and not session_path.name.startswith("IGNORE"):
+            print(f" Przetwarzanie sesji: {session_path.name}")
             session_df = process_single_session(session_path)
 
             if session_df is not None and not session_df.empty:
@@ -223,6 +209,7 @@ def run_pipeline():
     master_df = pd.concat(all_sessions_dfs, ignore_index=True)
     master_df = apply_person_specific_normalization(master_df)
 
+    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     master_df.to_csv(OUTPUT_FILE, index=False)
     print(
         f"\n[SUKCES] Wygenerowano plik '{OUTPUT_FILE}' z {len(master_df)} próbkami okienkowymi!"

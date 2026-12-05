@@ -1,27 +1,29 @@
-import json
-import os
+from pathlib import Path
 import cv2
 import numpy as np
 import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BASE_DIR = PROJECT_ROOT / "nagrania"
 
-def process_single_session(session_dir):
+
+def process_single_session(session_dir: Path):
     """Przetwarza jedną sesję i zapisuje plik frame_labels.csv w jej folderze."""
     print(f"\n Rozpoczynam przetwarzanie: {session_dir}")
 
     video_files = [
         f
-        for f in os.listdir(session_dir)
-        if f.lower().endswith(".mp4") and not f.startswith("._")
+        for f in session_dir.iterdir()
+        if f.is_file() and f.suffix.lower() == ".mp4" and not f.name.startswith("._")
     ]
     if not video_files:
         print(f"   [OSTRZEŻENIE] Brak pliku .mp4 w {session_dir}. Pomijam.")
         return
 
-    video_path = os.path.join(session_dir, video_files[0])
+    video_path = video_files[0]
 
-    cap = cv2.VideoCapture(video_path)
+    cap = cv2.VideoCapture(str(video_path))
     fps = cap.get(cv2.CAP_PROP_FPS)
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
@@ -33,11 +35,11 @@ def process_single_session(session_dir):
         return
 
     print(
-        f"   Wideo: {video_files[0]} | FPS: {fps:.2f} | Klatek łącznie: {total_frames}"
+        f"   Wideo: {video_path.name} | FPS: {fps:.2f} | Klatek łącznie: {total_frames}"
     )
 
-    events_path = os.path.join(session_dir, "events.csv")
-    if not os.path.exists(events_path):
+    events_path = session_dir / "events.csv"
+    if not events_path.exists():
         print(f"   [OSTRZEŻENIE] Brak pliku events.csv w {session_dir}. Pomijam.")
         return
 
@@ -81,32 +83,30 @@ def process_single_session(session_dir):
         }
     )
 
-    output_path = os.path.join(session_dir, "frame_labels.csv")
+    output_path = session_dir / "frame_labels.csv"
     df_result.to_csv(output_path, index=False)
     print(f"   [SUKCES] Zapisano '{output_path}' ({len(df_result)} wierszy)")
 
 
-def process_all_nagrania(base_dir="nagrania"):
+def process_all_nagrania(base_dir: Path = DEFAULT_BASE_DIR):
     """Przechodzi po wszystkich podfolderach w folderze nagrania z pominięciem IGNORE..."""
-    if not os.path.exists(base_dir):
+    base_dir = Path(base_dir)
+    if not base_dir.exists():
         print(f" BŁĄD: Folder '{base_dir}' nie istnieje!")
         return
 
-    subfolders = sorted(os.listdir(base_dir))
+    subfolders = sorted(base_dir.iterdir())
 
     processed_count = 0
     ignored_count = 0
 
-    for item in subfolders:
-        item_path = os.path.join(base_dir, item)
-
-        if os.path.isdir(item_path):
-            if item.startswith("IGNORE"):
-                print(f"\n Pomijam folder: {item} (zaczyna się od IGNORE)")
+    for item_path in subfolders:
+        if item_path.is_dir():
+            if item_path.name.startswith("IGNORE"):
+                print(f"\n Pomijam folder: {item_path.name} (zaczyna się od IGNORE)")
                 ignored_count += 1
                 continue
 
-            # Przetwarzamy poprawną sesję
             process_single_session(item_path)
             processed_count += 1
 
@@ -116,4 +116,4 @@ def process_all_nagrania(base_dir="nagrania"):
 
 
 if __name__ == "__main__":
-    process_all_nagrania(base_dir="nagrania")
+    process_all_nagrania()
