@@ -2,8 +2,6 @@
 
 A multimodal machine learning system for detecting driver drowsiness and fatigue in real time by combining **computer vision facial biometrics** (MediaPipe) with **physiological heart rate variability (HRV)** signals (Polar H9).
 
-The project was developed as part of a Master's thesis research pipeline, covering data acquisition, artifact filtering, person-specific feature engineering, hyperparameter optimization, and cross-subject evaluation.
-
 ---
 
 ## Key Features & Results
