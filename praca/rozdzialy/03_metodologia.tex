@@ -11,3 +11,111 @@ Doświadczenie przeprowadzono w naturalnych warunkach ruchu drogowego podczas r�
     \caption{Przebieg tras pomiarowych dla kierowcy \texttt{0} (trasy krajowe) oraz kierowcy \texttt{1} (etapy trasy międzynarodowej Polska--Chorwacja).}
     \label{fig:trasy}
 \end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Charakterystyka scenariuszy pomiarowych dla obu kierowców.}
+    \label{tab:odcinki_trasy}
+    \begin{tabular}{cll}
+        \toprule
+        \textbf{Kierowca} & \textbf{Trasa / etap} & \textbf{Charakter trasy} \\
+        \midrule
+        \texttt{0} & Kiekrz / Poznań -- Łódź & autostrada (A2) \\
+        \texttt{0} & Poznań -- Wrocław & ekspresowa (S5) \\
+        \texttt{0} & Wrocław -- Szklarska Poręba & mieszana / górska \\
+        \texttt{0} & Wrocław -- Szczeliniec Wielki & krajowa / górska \\
+        \texttt{0} & Wrocław -- Poznań & ekspresowa (S5) \\
+        \midrule
+        \texttt{1} & Polska -- Chorwacja (etap 1: PL -- CZ/AT) & autostrada i drogi krajowe\\
+        \texttt{1} & Polska -- Chorwacja (etap 2: AT/SI -- Drage) & autostrada (tranzyt) \\
+        \texttt{1} & Drage -- Rijeka & nadmorska / lokalna \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Sprzęt i oprogramowanie akwizycyjne}
+Do rejestracji danych pomiarowych w pojeździe wykorzystano następujący zestaw sprzętowo-programowy:
+\begin{itemize}
+    \item \textbf{Moduł wizyjny:} kamera internetowa Logitech~C270 rejestrująca mimikę i ruchy kierowcy w rozdzielczości 720p (1280$\times$720~px) z częstotliwością ok. 30~FPS. 
+    Parametry te są wystarczające do stabilnej detekcji punktów charakterystycznych twarzy 
+    przez bibliotekę MediaPipe. Brak oświetlenia w podczerwieni (IR) sprawia jednak, że 
+    jakość obrazu jest wrażliwa na zmienne warunki oświetleniowe w kabinie (np. dynamiczne zmiany oświetlenia, jazda nocą 
+    lub silne nasłonecznienie), co uwzględniono na etapie filtracji jakościowej danych.
+    \item \textbf{Moduł fizjologiczny:} pas piersiowy Polar~H9 komunikujący się z komputerem pomiarowym bezprzewodowo 
+    za pośrednictwem interfejsu Bluetooth. Pas wykorzystuje elektrody do rejestracji aktywności elektrycznej serca, dostarczając zarówno chwilowe tętno (\texttt{heart\_rate\_bpm}), jak i 
+    surowe odstępy R--R (\texttt{rr\_ms}) niezbędne do wyznaczenia zmienności rytmu zatokowego (RMSSD). 
+    Dane te zapisywano do pliku \texttt{hr\_rr.csv}.
+    \item \textbf{Komputer pomiarowy i oprogramowanie:} laptop z systemem 
+    Windows, na którym uruchomiono skrypt w języku Python (z interfejsem 
+    graficznym \texttt{tkinter} oraz biblioteką \texttt{bleak} do obsługi komunikacji Bluetooth). Aplikacja odpowiadała za synchronizację czasu rozpoczęcia pomiaru (sygnał wizualny 
+    synchronizujący kamerę z zapisem danych), zapis danych kardiologicznych 
+    (\texttt{hr\_rr.csv}), cykliczne przypomnienia o ocenie zmęczenia wraz z zapisem podanej odpowiedzi (\texttt{events.csv}) 
+    oraz zapis metadanych sesji (\texttt{metadata.json}).
+\end{itemize}
+
+\subsection{Przebieg pojedynczej sesji pomiarowej}
+Każdy przejazd realizowano według standardowego protokołu:
+\begin{enumerate}
+    \item \textbf{Kalibracja i start pomiaru:} założenie pasa piersiowego Polar~H9, 
+    weryfikacja stabilności odczytu sygnału tętna oraz ustawienie kadru kamery Logitech~C270 
+    obejmującego całą twarz kierowcy z odrobiną zapasu. Na początku zapisu aplikacja generowała sygnał 
+    wizualny pozwalający na synchronizację nagrania z danymi kardiologicznymi. Synchronizacja miała charakter manualny i nie była w stanie zapewnić zupełnej dokładności co do milisekundy, jednak ze względu na późniejsze przetwarzanie danych w X-sekundowych oknach czasowych była w pełni wystarczająca do realizacji założeń projektu.
+    \item \textbf{Rejestracja właściwa:} ciągły, równoległy zapis obrazu twarzy, 
+    tętna oraz odstępów R--R w naturalnych warunkach ruchu drogowego.
+    \item \textbf{Ocena subiektywna (KSS):} w stałych odstępach czasowych (co 20~minut) kierowca deklarował aktualny poziom senności w dziewięciostopniowej skali Karolińskiej (KSS), gdzie wartości od~1 do~6 odpowiadają stanowi wypoczętemu, a od~7 do~9 stanowi zmęczenia. Zdarzenia te zapisywano do pliku \texttt{events.csv}, a następnie mapowano do poziomu pojedynczych klatek oraz okien czasowych (\texttt{target\_kss\_binary}). Ze względu na subiektywny charakter tych odpowiedzi, uzyskane etykiety zostały potraktowane jako przybliżoną miarę referencyjną (\textit{ground truth}). Ich zaletą jest jednak brak konieczności stosowania skomplikowanej aparatury (np. EEG) do określania zmęczenia kierowcy.
+\end{enumerate}
+
+\subsection{Ochrona prywatności i pseudonimizacja danych}
+Surowe nagrania zarejestrowane w trakcie jazdy zawierały wizerunki kierowców oraz ścieżkę dźwiękową zawierającą m.in. ich rozmowy. W celu zapewnienia ochrony prywatności materiał w formacie \texttt{.mp4} przechowywany był wyłącznie lokalnie na zaszyfrowanym nośniku oraz wykluczony z repozytorium. Dalsze przetwarzanie odbywało się już wyłącznie na spseudonimizowanych szeregach czasowych cech nagrania i kardiologicznych zapisanych w plikach \texttt{.csv}. Na podstawie samego zbioru wynikowego nie ma możliwości odtworzenia wizerunku kierowcy ani treści rozmów, jednak w świetle RODO proces ten ma charakter pseudonimizacji, a nie nieodwracalnej anonimizacji.
+
+\subsection{Definicja wykorzystywanych wskaźników behawioralnych i fizjologicznych}
+Do opisu stanu kierowcy wykorzystano zestaw cech wyznaczanych równolegle z obrazu twarzy oraz z sygnału przekazywanego przez pas piersiowy:
+
+\begin{itemize}
+    \item \textbf{Wskaźnik otwarcia oczu (EAR, \textit{Eye Aspect Ratio}):} bezwymiarowa miara stopnia otwarcia powieki wyznaczana na podstawie proporcji dwóch odległości pionowych do podwojonej odległości poziomej między kącikami oka (rys.~\ref{fig:ear_geometry}), uśredniana dla obu oczu:
+    \begin{equation}
+        \mathrm{EAR} = \frac{\|p_2 - p_6\| + \|p_3 - p_5\|}{2\,\|p_1 - p_4\|}
+    \end{equation}
+    Na podstawie EAR wyznaczano również wskaźnik \textbf{PERCLOS} 
+    (\textit{Percentage of Eye Closure}), określający odsetek klatek w danym oknie czasowym, w których średnie otwarcie oczu spada poniżej przyjętego progu zamknięcia powieki ($\mathrm{EAR} < 0{,}20$).
+    \item \textbf{Wskaźnik otwarcia ust (MAR, \textit{Mouth Aspect Ratio}):} stosunek 
+    odległości pionowej między środkami warg ($p_3, p_7$) do odległości poziomej między 
+    kącikami ust ($p_1, p_5$) (rys.~\ref{fig:mar_geometry}), wykorzystywany do detekcji 
+    ziewania ($\mathrm{MAR} > 0{,}50$):
+    \begin{equation}
+        \mathrm{MAR} = \frac{\|p_3 - p_7\|}{\|p_1 - p_5\|}
+    \end{equation}
+    \item \textbf{Dynamika orientacji głowy:} kąty pochylenia (\textit{Pitch}, góra--dół) 
+    oraz obrotu poziomego (\textit{Yaw}, lewo--prawo), których zmienność (odchylenie 
+    standardowe w oknie) odzwierciedla niestabilność postawy i opadanie głowy 
+    towarzyszące zmęczeniu.
+    \item \textbf{Cechy kardiologiczne (tętno i HRV):} średnie tętno wyrażone w uderzeniach 
+    na minutę (BPM) oraz wskaźnik zmienności rytmu zatokowego \textbf{RMSSD} 
+    (\textit{Root Mean Square of Successive Differences}), wyznaczany na podstawie 
+    kolejnych odstępów R--R:
+    \begin{equation}
+        \mathrm{RMSSD} = \sqrt{\frac{1}{N-1} \sum_{i=1}^{N-1} \left(\mathrm{RR}_{i+1} - \mathrm{RR}_i\right)^2}
+    \end{equation}
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{ear_points.png}
+    \caption{Geometria punktów charakterystycznych oka ($p_1$--$p_6$) wykorzystywanych 
+    do wyznaczania wskaźnika EAR: oko otwarte (po lewej) oraz oko zamknięte (po prawej). 
+    Źródło: opracowanie na podstawie Soukupová i Čech (2016).}
+    \label{fig:ear_geometry}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.65\textwidth]{mar_points.png}
+    \caption{Geometria punktów charakterystycznych ust wykorzystywanych do wyznaczania 
+    wskaźnika MAR (na podstawie odległości pionowej $\|p_3 - p_7\|$ oraz poziomej 
+    $\|p_1 - p_5\|$). Źródło: \cite{...}.}
+    \label{fig:mar_geometry}
+\end{figure}
+
+\subsection{Selekcja jakościowa, okienkowanie i normalizacja osobnicza}
+
+\subsection{Strategia walidacji i metryki oceny}
