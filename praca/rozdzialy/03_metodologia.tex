@@ -1,9 +1,66 @@
 \chapter{Metodologia i przygotowanie zbioru danych}
 
+W niniejszym rozdziale przedstawiono przebieg eksperymentu, zastosowane wskaźniki biometryczne oraz sposób przygotowania danych do uczenia maszynowego. Ogólny schemat potoku przetwarzania danych pokazano na rysunku~\ref{fig:pipeline}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.8cm,
+    block/.style={
+      rectangle,
+      rounded corners=3pt,
+      draw=blue!70!black,
+      fill=blue!8,
+      thick,
+      text width=5.6cm,
+      align=center,
+      minimum height=0.9cm,
+      font=\small
+    },
+    arrow/.style={
+      ->,
+      >=stealth,
+      thick,
+      draw=black!75
+    }
+  ]
+
+    \node[block] (input)
+      {\textbf{Dane źródłowe}\\
+       kamera, pas piersiowy, oceny KSS};
+
+    \node[block, below=of input] (clean)
+      {\textbf{Czyszczenie artefaktów}\\
+       filtracja EAR/MAR i braków danych};
+
+    \node[block, below=of clean] (win)
+      {\textbf{Okienkowanie przesuwne}\\
+       okno 100~s, krok 1~s (zakładka 99~s)};
+
+    \node[block, below=of win] (norm)
+      {\textbf{Normalizacja osobnicza}\\
+       standaryzacja Z-score per kierowca};
+
+    \node[block, below=of norm, fill=green!10,
+      draw=green!60!black] (val)
+      {\textbf{Walidacja LOGO i klasyfikacja}\\
+       podział po \texttt{driver\_id}, ocena modelu};
+
+    \draw[arrow] (input) -- (clean);
+    \draw[arrow] (clean) -- (win);
+    \draw[arrow] (win) -- (norm);
+    \draw[arrow] (norm) -- (val);
+
+  \end{tikzpicture}
+  \caption{Schemat potoku przetwarzania danych
+  (\textit{pipeline}) zastosowanego w pracy.}
+  \label{fig:pipeline}
+\end{figure}
+
 \section{Stanowisko pomiarowe i scenariusz eksperymentu}
 W celu zgromadzenia zbioru danych przeprowadzono serię rzeczywistych przejazdów drogowych z udziałem dwóch badanych kierowców (oznaczonych jako \texttt{driver\_id} $\in \{0, 1\}$). 
 Łącznie zostało zarejestrowanych 11 sesji, wykonanych w różnych stanach psychofizycznych -- od pełnej koncentracji na początku trasy do narastającego zmęczenia pod koniec długiej drogi. 
-Doświadczenie przeprowadzono w naturalnych warunkach ruchu drogowego podczas różnych odcinków trasy międzynarodowej (Polska--Chorwacja) dla kierowcy \texttt{1} oraz kilku niezależnych przejazdów samochodowych dla kierowcy \texttt{0} , obejmujących zmienne warunki oświetleniowe, drogowe oraz typowe zakłócenia występujące w trakcie jazdy samochodem
+Doświadczenie przeprowadzono w naturalnych warunkach ruchu drogowego podczas różnych odcinków trasy międzynarodowej (Polska--Chorwacja) dla kierowcy \texttt{1} oraz kilku niezależnych przejazdów samochodowych dla kierowcy \texttt{0}, obejmujących zmienne warunki oświetleniowe, drogowe oraz typowe zakłócenia występujące w trakcie jazdy samochodem.
 
 \begin{figure}[H]
     \centering
@@ -112,10 +169,83 @@ Do opisu stanu kierowcy wykorzystano zestaw cech wyznaczanych równolegle z obra
     \includegraphics[width=0.65\textwidth]{mar_points.png}
     \caption{Geometria punktów charakterystycznych ust wykorzystywanych do wyznaczania 
     wskaźnika MAR (na podstawie odległości pionowej $\|p_3 - p_7\|$ oraz poziomej 
-    $\|p_1 - p_5\|$). Źródło: \cite{...}.}
+    $\|p_1 - p_5\|$).}
     \label{fig:mar_geometry}
 \end{figure}
 
 \subsection{Selekcja jakościowa, okienkowanie i normalizacja osobnicza}
 
+Ponieważ obraz kamery, dane z pasa piersiowego oraz oceny zmęczenia w skali KSS rejestrowano z różną częstotliwością, zgromadzony materiał został poddany wspólnemu procesowi oczyszczenia i ujednolicenia pod względem czasowym.
+
+\begin{enumerate}
+    \item \textbf{Filtracja sesji i artefaktów:} z dalszej analizy wykluczono dwie sesje 
+    przerwane ze względu na błędy w przeprowadzeniu doświadczenia, skutkujące niekompletnością 
+    danych pomiarowych (oznaczone prefiksem \texttt{IGNORE}). W pozostałych nagraniach 
+    zdarzenia mogące zniekształcić wyniki --- ciągłe zamknięcie oczu trwające dłużej niż 
+    1{,}6~s (np.~chwilowe zasłonięcie twarzy) oraz otwarcie ust przekraczające 5{,}7~s 
+    (np.~mówienie) --- traktowano jako zakłócenia i oznaczano jako braki danych. W przypadku 
+    sygnału kardiologicznego z odstępów R--R odrzucano jedynie puste odczyty (\texttt{NaN}), 
+    a pozostałe wartości agregowano bezpośrednio w oknach czasowych.
+    
+    \item \textbf{Agregacja w oknach przesuwnych:} zsynchronizowane dane pomiarowe agregowano w nachodzących na siebie oknach czasowych o długości 
+    100~s z krokiem 1~s. Warunkiem zachowania okna w zbiorze była jego względna kompletność --- 
+    okna, w których odsetek brakujących obserwacji z detekcji twarzy (wskaźnik EAR) 
+    przekraczał 30\%, usuwano.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[scale=0.9]
+    \draw[->, thick] (0,0) -- (11.5,0)
+      node[right] {czas [s]};
+    
+    \draw[fill=blue!20, draw=blue!70!black, thick]
+      (0.5, 2.2) rectangle (8.0, 2.8);
+    \node at (4.25, 2.5) {Okno 1 (100 s)};
+    \node[below] at (0.5, 0) {0};
+    \node[below] at (8.0, 0) {100};
+    \draw[dashed, gray] (0.5, 0) -- (0.5, 2.2);
+    \draw[dashed, gray] (8.0, 0) -- (8.0, 2.2);
+
+    \draw[fill=orange!25, draw=orange!80!black, thick]
+      (1.3, 1.3) rectangle (8.8, 1.9);
+    \node at (5.05, 1.6) {Okno 2 (100 s)};
+    \node[below] at (8.8, 0) {101};
+    \draw[dashed, gray] (8.8, 0) -- (8.8, 1.3);
+
+    \draw[fill=green!20, draw=green!60!black, thick]
+      (2.1, 0.4) rectangle (9.6, 1.0);
+    \node at (5.85, 0.7) {Okno 3 (100 s)};
+    \node[below] at (9.6, 0) {102};
+    \draw[dashed, gray] (9.6, 0) -- (9.6, 0.4);
+
+    \draw[<->, thick, red!75!black]
+      (0.5, 3.1) -- (1.3, 3.1)
+      node[midway, above] {krok 1 s};
+  \end{tikzpicture}
+  \caption{Schemat agregacji danych w nachodzących na
+  siebie oknach przesuwnych o długości 100~s i kroku
+  1~s (zakładka 99~s).}
+  \label{fig:sliding_window}
+\end{figure}
+
+Wybór długiego okna wynika z potrzeby ustabilizowania zmiennych sygnałów behawioralnych oraz zapewnienia wiarygodnej estymacji wskaźników kardiologicznych (RMSSD) i okulometrycznych (PERCLOS). Zastosowanie niewielkiego kroku przesunięcia podyktowane było z kolei dwoma czynnikami: uzyskaniem wysokiej rozdzielczości czasowej predykcji (aktualizacja stanu kierowcy co sekundę) oraz zagęszczeniem zbioru uczącego przy ograniczonej liczbie badanych osób.
+
+Choć tak duża zakładka kolejnych okien prowadzi do silnej autokorelacji między sąsiednimi próbkami, nie powoduje ona wycieku danych (\textit{data leakage}) na etapie oceny modelu. Zastosowanie walidacji z podziałem na grupy kierowców (opisanej szerzej w sekcji~\ref{sec:walidacja}) gwarantuje całkowitą rozłączność zbioru uczącego i testowego, dzięki czemu uzyskane metryki rzetelnie odzwierciedlają zdolność generalizacji klasyfikatora.
+
+Ostateczne wartości parametrów okienkowania (długość 100~s, krok 1~s) oraz progów detekcji i filtracji artefaktów wyznaczono eksperymentalnie na podstawie serii testów porównawczych z wykorzystaniem różnych parametrów, maksymalizując wartość metryki ROC-AUC.
+
 \subsection{Strategia walidacji i metryki oceny}
+\label{sec:walidacja}
+W zadaniach klasyfikacji stanów biometrycznych zastosowanie losowego podziału danych (np.~K-Fold) prowadzi do wycieku danych. Kolejne okna czasowe z tej samej sesji i od tej samej osoby wykazują silną autokorelację oraz indywidualne cechy anatomiczne, co sztucznie zawyża uzyskiwane wyniki.
+
+Szczególnie istotne ze względu na ograniczoną liczbę badanych osób było zapewnienie zdolności modelu do generalizacji na nieznanych kierowcach. Aby to uzyskać, zastosowano strategię walidacji krzyżowej \textbf{Leave-One-Group-Out (LOGO)}, w której rolę grupy pełni identyfikator kierowcy (\texttt{driver\_id}). W każdej iteracji model uczy się na danych jednego kierowcy i jest testowany na danych drugiego, unikając ryzyka przeuczenia modelu do indywidualnych cech anatomicznych
+
+Do ilościowej oceny jakości klasyfikacji użyto metryk liczonych na połączonych predykcjach ze wszystkich foldów walidacyjnych:
+\begin{itemize}
+    \item \textbf{ROC-AUC:} miara ogólnej zdolności dyskryminacyjnej klasyfikatora niezależna od progu decyzyjnego.
+    \item \textbf{Dokładność (\textit{Accuracy}):} odsetek poprawnie sklasyfikowanych okien.
+    \item \textbf{Czułość (\textit{Recall}):} stosunek wykrytych stanów zmęczenia do wszystkich ich rzeczywistych wystąpień (minimalizuje liczbę przeoczeń).
+    \item \textbf{Precyzja (\textit{Precision}):} odsetek prawdziwych stanów zmęczenia wśród wszystkich okien alarmowych (odporność na fałszywe alarmy).
+    \item \textbf{F1-score:} średnia harmoniczna precyzji i czułości, zapewniająca zbalansowaną ocenę przy niezrównoważonych klasach.
+\end{itemize}
