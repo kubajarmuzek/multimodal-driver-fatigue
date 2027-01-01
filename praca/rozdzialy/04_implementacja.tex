@@ -1,6 +1,6 @@
 \chapter{Projekt, implementacja i walidacja modeli}
 W niniejszym rozdziale opisano szczegóły techniczne
-zrealizowanego systemu wykrywania zmęczenia kierowcy.
+zrealizowanego systemu.
 Przedstawiono architekturę repozytorium oraz kolejne
 moduły potoku przetwarzania danych --- od akwizycji,
 przez ekstrakcję cech i budowę zbioru uczącego, aż
@@ -10,11 +10,120 @@ po trening i walidację klasyfikatora.
 repozytorium}
 \label{sec:impl_arch}
 
+Projekt zrealizowano w języku Python z wykorzystaniem otwartych bibliotek do przetwarzania obrazu, analizy danych tabelarycznych, komunikacji poprzez moduł Bluetooth Low Energy oraz uczenia maszynowego. Ze względu na wieloetapowy charakter przetwarzania, kod został rozdzielony na moduły odpowiadające za różne etapy: rejestaracja sesji, ekstrakcja cech, budowa zbioru uczącego oraz walidację modeli
+
+Strukturę katalogów repozytorium zorganizowano
+w następujący sposób:
+
+\begin{figure}[H]
+  \centering
+  \begin{forest}
+    for tree={
+      font=\ttfamily\footnotesize,
+      grow'=0,
+      child anchor=west,
+      parent anchor=south,
+      anchor=west,
+      calign=first,
+      s sep=1pt,
+      l sep=10pt,
+      edge path={
+        \noexpand\path [draw, \forestoption{edge}]
+        (!u.south west) +(7.5pt,0) |- node[fill,inner sep=1.1pt] {}
+        (.child anchor)\forestoption{edge label};
+      },
+      before typesetting nodes={
+        if n=1
+          {insert before={[,phantom]}}
+          {}
+      },
+      fit=band,
+      before computing xy={l=12pt},
+    }
+    [driver\_fatigue\_detection/
+      [raw\_data/ {\rmfamily\footnotesize\color{gray}-- surowe sesje (w \texttt{.gitignore})}]
+      [data/ {\rmfamily\footnotesize\color{gray}-- zbiór \texttt{dataset\_ready\_for\_ml.csv}}]
+      [acquisition/ {\rmfamily\footnotesize\color{gray}-- rejestracja sesji (Polar H9 + GUI)}]
+      [preprocessing/ {\rmfamily\footnotesize\color{gray}-- ekstrakcja cech i budowa zbioru}]
+      [training/ {\rmfamily\footnotesize\color{gray}-- skrypty treningowe i Optuna}]
+      [notebooks/ {\rmfamily\footnotesize\color{gray}-- analizy i ewaluacja (\texttt{.ipynb})}]
+      [models/ {\rmfamily\footnotesize\color{gray}-- zapisane wytrenowane modele}]
+      [results/ {\rmfamily\footnotesize\color{gray}-- wykresy, macierze pomyłek, logi}]
+      [thesis/ {\rmfamily\footnotesize\color{gray}-- pliki źródłowe pracy (\LaTeX{})}]
+      [.gitignore]
+      [README.md]
+    ]
+  \end{forest}
+  \caption{Struktura katalogów repozytorium projektu.}
+  \label{fig:repo_tree}
+\end{figure}
 \section{Moduł akwizycji danych}
 \label{sec:impl_acq}
 
-\section{Ekstrakcja cech wizyjnych i estymacja
-pozycji głowy}
+Moduł akwizycji danych zawarto w skrypcie \texttt{record\_experiment.py}, jego celem jest równoczesna rejestracja sygnałów fizjologicznych (z pasa piersiowego), znaczników zdarzeń oraz subiektywnych ocen zmęczenia podczas trwania eksperymentu. Skrypt zawiera prosty interfejs graficzny (opracowany w bibliotece Tkinter), który pomaga w synchronizacji nagrania z rejestracją pozostałych pomiarów. 
+
+Komunikacja odbywa się bezprzewodowo przy użyciu protokołu Bluetooth Low Energy (biblioteka \texttt{Bleak}) w osobnych, asynchronicznym wątku. Dzięki temu ciągły odbiór danych nie zawiesza interfejsu graficznego i nie zakłóca odmierzania czasu sesji. Gdy połączenie zostanie nawiązane, aplikacja oczekuje powiadomień standardowej charakterystyki pomiaru tętna (\texttt{00002a37-0000-1000-8000-00805f9b34fb}). Otrzymane dane w postaci binarnej trafiają do funkcji zwrotnej \texttt{heart\_rate\_handler}, gdzie następuje ich dekodowanie do wartości tętna (BPM) oraz odstępów między uderzeniami serca (RR, wyrażonych w milisekundach).
+
+\begin{lstlisting}[language=Python,
+  caption={Funkcja dekodująca ramkę BLE w module akwizycji danych.},
+  label={lst:heart_rate_handler}]
+def heart_rate_handler(sender, data):
+    flags = data[0]
+    if flags & 0x01:
+        heart_rate = int.from_bytes(data[1:3], byteorder="little")
+        index = 3
+    else:
+        heart_rate = data[1]
+        index = 2
+
+    rr_present = bool(flags & 0x10)
+    timestamp = datetime.now(timezone.utc).isoformat(
+        timespec="milliseconds"
+    )
+
+    if rr_present:
+        while index + 1 < len(data):
+            rr_raw = int.from_bytes(
+                data[index:index + 2], byteorder="little"
+            )
+            rr_ms = (rr_raw / 1024.0) * 1000.0
+            if experiment_running:
+                save_hr_rr(timestamp, heart_rate, rr_ms)
+            index += 2
+\end{lstlisting}
+
+Bit \texttt{0x01} w bajcie flag określa format zapisu
+tętna (8- lub 16-bitowy), natomiast bit \texttt{0x10}
+sygnalizuje obecność odstępów RR. Surowe wartości RR
+zapisane w jednostkach $1/1024$~s przeliczane są na
+milisekundy i zapisywane do pliku tylko wtedy, gdy
+sesja pomiarowa jest aktywna.
+
+W trakcie trwania sesji interfejs graficzny wyświetla czas eksperymentu oraz cyklicznie (co 20~min) pokazuje okno dialogowe pozwalające na podanie bieżącej oceny zmęczenia. Wprowadzone wartości wraz z czasem od rozpoczęcia eksperymentu (\texttt{experiment\_time\_s}) oraz znacznikiem czasu zapisywane są do pliku co zabezpiecza dane w razie nagłego przerwania sesji.
+
+Dla każdej zarejestrowanej sesji skrypt tworzy
+osobny katalog w strukturze danych surowych
+i zapisuje w nim trzy pliki:
+\begin{itemize}
+  \item \texttt{hr\_rr.csv} --- strumień pomiarów
+        z opaski Polar~H9 zawierający czas
+        eksperymentu, znacznik UTC, tętno
+        (\texttt{heart\_rate\_bpm}) oraz odstępy
+        między uderzeniami serca (\texttt{rr\_ms}),
+  \item \texttt{events.csv} --- rejestr zdarzeń
+        systemowych (\texttt{START},
+        \texttt{FATIGUE\_PROMPT}, \texttt{END})
+        oraz zapisanych ocen zmęczenia kierowcy,
+  \item \texttt{metadata.json} --- metadane sesji,
+        m.in. identyfikator eksperymentu, parametry
+        kamery (Logi~C270, 1280$\times$720, 30~FPS),
+        czas trwania testu oraz identyfikator
+        kierowcy (\texttt{driver\_id}),
+        wykorzystywany na dalszych etapach
+        przetwarzania[cite: 4, 5].
+\end{itemize}
+
+\section{Ekstrakcja cech wizyjnych i estymacjapozycji głowy}
 \label{sec:impl_video}
 
 \section{Potok przetwarzania i budowa zbioru danych}
